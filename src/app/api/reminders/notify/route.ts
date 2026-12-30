@@ -3,6 +3,7 @@ import webpush from "web-push";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient as createAdminClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
+import { nextOccurrence, type RepeatRule } from "@/lib/repeat";
 
 webpush.setVapidDetails(
   process.env.VAPID_EMAIL!,
@@ -31,7 +32,7 @@ export async function GET(req: NextRequest) {
 
   const { data: reminders, error } = await supabase
     .from("reminders")
-    .select("id, title, user_id, due_date")
+    .select("id, title, user_id, due_date, repeat_rule")
     .eq("completed", false)
     .not("due_date", "is", null)
     .gte("due_date", now.toISOString())
@@ -52,6 +53,13 @@ export async function GET(req: NextRequest) {
   let sent = 0;
   await Promise.allSettled(
     reminders.map(async (reminder) => {
+      // roll repeating reminders forward so they fire again next time (e.g. every hour)
+      const rule = (reminder.repeat_rule ?? "none") as RepeatRule;
+      if (rule !== "none") {
+        const next = nextOccurrence(new Date(reminder.due_date), rule, windowEnd);
+        await supabase.from("reminders").update({ due_date: next.toISOString() }).eq("id", reminder.id);
+      }
+
       const sub = subMap.get(reminder.user_id);
       if (!sub) return;
       await webpush.sendNotification(
