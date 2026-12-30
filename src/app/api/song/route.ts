@@ -61,8 +61,10 @@ async function searchTracks(query: string, token: string): Promise<any[]> {
     { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" }
   );
   const text = await res.text();
-  console.log(`Search "${query}" status:`, res.status, text.slice(0, 200));
-  if (!res.ok || !text.trim()) return [];
+  if (!res.ok || !text.trim()) {
+    console.error(`Spotify search "${query}" failed:`, res.status, text.slice(0, 200));
+    return [];
+  }
   const data = JSON.parse(text);
   return data.tracks?.items ?? [];
 }
@@ -102,27 +104,22 @@ export async function GET(request: Request) {
 
     const allArtists   = [...new Set([...parseArtists(myArtists), ...parseArtists(partnerArtists)])];
     const token        = await getSpotifyToken();
-    console.log("token received:", !!token, token?.slice(0, 20));
     const daySeed      = Math.floor(Date.now() / (1000 * 60 * 60 * 24));
     const url          = new URL(request.url);
-    const refreshParam = url.searchParams.get("refresh");
-    const effectiveSeed = refreshParam ? daySeed + parseInt(refreshParam) : daySeed;
+    const refreshParam = parseInt(url.searchParams.get("refresh") ?? "", 10);
+    const effectiveSeed = Number.isFinite(refreshParam) ? daySeed + Math.abs(refreshParam) : daySeed;
 
-    console.log("allArtists:", allArtists);
-    console.log("effectiveSeed:", effectiveSeed);
-
-    let track: any = null;
-    let label      = "Today's pick 🎵";
+    let track: any    = null;
+    let pool: any[]   = [];
+    let label         = "Today's pick 🎵";
 
     if (allArtists.length > 0) {
       const artist = allArtists[effectiveSeed % allArtists.length];
-      console.log("Searching artist:", artist);
       const tracks = await searchTracks(artist, token);
-      console.log("tracks found:", tracks.length);
       if (tracks.length) {
         track = tracks[(effectiveSeed * 7 + 13) % tracks.length];
+        pool  = tracks;
         label = `Picked for you 🎵`;
-        console.log("picked:", track?.name, "by", track?.artists?.[0]?.name);
       }
     }
 
@@ -130,13 +127,21 @@ export async function GET(request: Request) {
     if (!track) {
       const mood   = FALLBACK_MOODS[effectiveSeed % FALLBACK_MOODS.length];
       label        = mood.label;
-      console.log("falling back to:", mood.query);
       const tracks = await searchTracks(mood.query, token);
-      if (tracks.length) track = tracks[(effectiveSeed * 3 + 5) % tracks.length];
+      if (tracks.length) {
+        track = tracks[(effectiveSeed * 3 + 5) % tracks.length];
+        pool  = tracks;
+      }
     }
 
     if (!track) return NextResponse.json({ error: "No tracks found" }, { status: 404 });
-    return NextResponse.json({ song: formatTrack(track, label) });
+
+    const suggestions = pool
+      .filter(t => t.id !== track.id)
+      .slice(0, 3)
+      .map(t => formatTrack(t, label));
+
+    return NextResponse.json({ song: formatTrack(track, label), suggestions });
 
   } catch (error) {
     console.error("Spotify error:", error);

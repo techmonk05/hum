@@ -2,6 +2,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { NextRequest, NextResponse } from "next/server";
 import webpush from "web-push";
+import type { PingType } from "@/types";
 
 webpush.setVapidDetails(
   process.env.VAPID_EMAIL!,
@@ -9,13 +10,13 @@ webpush.setVapidDetails(
   process.env.VAPID_PRIVATE_KEY!,
 );
 
-const PING_MESSAGES: Record<string, string> = {
-  thinking:  "is thinking of you 💭",
-  missing:   "is missing you 🥺",
-  amazing:   "thinks you're amazing 🔥",
-  hug:       "is sending you a hug 🤗",
-  cant_sleep: "can't sleep 😴",
-  love:      "loves you 🩷",
+const PING_MESSAGES: Record<PingType, string> = {
+  thinking_of_you: "is thinking of you 💭",
+  missing_you:     "is missing you 🥺",
+  youre_amazing:   "thinks you're amazing 🔥",
+  sending_hug:     "is sending you a hug 🤗",
+  cant_sleep:      "can't sleep 😴",
+  love_you:        "loves you 🩷",
 };
 
 export async function POST(req: NextRequest) {
@@ -24,6 +25,7 @@ export async function POST(req: NextRequest) {
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const { to_user_id, type } = await req.json();
+  if (!to_user_id || !type) return NextResponse.json({ error: "Missing to_user_id or type" }, { status: 400 });
 
   // save ping to DB
   const { data, error } = await supabase
@@ -54,7 +56,7 @@ console.log("PING DEBUG — sender:", sender);
 
 if (sub && sender) {
   try {
-    const message = PING_MESSAGES[type] ?? "sent you a ping";
+    const message = PING_MESSAGES[type as PingType] ?? "sent you a ping";
     console.log("PING DEBUG — attempting webpush.sendNotification");
     await webpush.sendNotification(
       { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },

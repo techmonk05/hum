@@ -242,19 +242,27 @@ export default function RemindersPage() {
   // Schedule client-side notifications for reminders due within 24 hours
   useEffect(() => {
     if (!("Notification" in window)) return;
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    let cancelled = false;
+    const notify = async (r: Reminder) => {
+      const options = { body: "Reminder from Hum 🩷", icon: "/icons/icon-192x192.png", tag: r.id };
+      try {
+        // `new Notification` throws on Android Chrome — go through the service worker when there is one
+        const reg = await navigator.serviceWorker?.getRegistration();
+        if (reg) await reg.showNotification(r.title, options);
+        else new Notification(r.title, options);
+      } catch (e) {
+        console.error("Reminder notification failed:", e);
+      }
+    };
     const schedule = () => {
+      if (cancelled) return;
       const now = Date.now();
       pending.forEach(r => {
         if (!r.due_date) return;
         const delay = new Date(r.due_date).getTime() - now;
         if (delay > 0 && delay < 24 * 60 * 60 * 1000) {
-          setTimeout(() => {
-            new Notification(r.title, {
-              body: "Reminder from Hum 🩷",
-              icon: "/icons/icon-192x192.png",
-              tag: r.id,
-            });
-          }, delay);
+          timers.push(setTimeout(() => notify(r), delay));
         }
       });
     };
@@ -263,6 +271,7 @@ export default function RemindersPage() {
     } else if (Notification.permission === "default") {
       Notification.requestPermission().then(p => { if (p === "granted") schedule(); });
     }
+    return () => { cancelled = true; timers.forEach(clearTimeout); };
   }, [pending]);
 
   const grouped = useMemo(() => {
