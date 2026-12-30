@@ -4,8 +4,7 @@ import { useState } from "react";
 import { HUM_PALETTE } from "@/lib/constants";
 import AnalogTimePicker from "./AnalogTimePicker";
 import CalendarPicker from "./CalendarPicker";
-
-type RepeatRule = "none" | "daily" | "weekdays" | "weekly" | "monthly";
+import type { RepeatRule } from "@/lib/repeat";
 
 interface AddReminderSheetProps {
   onClose: () => void;
@@ -27,12 +26,14 @@ export default function AddReminderSheet({ onClose, onSave }: AddReminderSheetPr
   const [showCalendar, setShowCalendar] = useState(false);
   const [repeatOn, setRepeatOn] = useState(false);
   const [repeatDays, setRepeatDays] = useState<number[]>([]);
+  const [repeatHourly, setRepeatHourly] = useState(false);
   const toggleDay = (idx: number) => {
     setRepeatDays(prev => prev.includes(idx) ? prev.filter(d => d !== idx) : [...prev, idx]);
   };
 
   const repeatRuleFromDays = (): RepeatRule => {
     if (!repeatOn) return "none";
+    if (repeatHourly) return "hourly";
     if (repeatDays.length === 0) return "daily";
     if (repeatDays.length === 5 && !repeatDays.includes(0) && !repeatDays.includes(6)) return "weekdays";
     if (repeatDays.length === 7) return "daily";
@@ -179,6 +180,34 @@ export default function AddReminderSheet({ onClose, onSave }: AddReminderSheetPr
 
           {repeatOn && (
             <>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, marginBottom: 10 }}>
+                {[{ label: "Every hour", hourly: true }, { label: "On days", hourly: false }].map(opt => {
+                  const active = repeatHourly === opt.hourly;
+                  return (
+                    <button
+                      key={opt.label}
+                      onClick={() => setRepeatHourly(opt.hourly)}
+                      style={{
+                        borderRadius: 10, padding: "8px 0",
+                        background: active ? HUM_PALETTE.terracotta : HUM_PALETTE.cream,
+                        border: `0.5px solid ${active ? HUM_PALETTE.terracotta : HUM_PALETTE.blush}`,
+                        color: active ? HUM_PALETTE.warm : HUM_PALETTE.muted,
+                        fontSize: 12, fontWeight: active ? 600 : 400,
+                        cursor: "pointer", fontFamily: "inherit",
+                      }}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {repeatHourly ? (
+                <div style={{ fontSize: 11, color: HUM_PALETTE.muted }}>
+                  Starts at {displayTime}, then every hour
+                </div>
+              ) : (
+              <>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: 6 }}>
                 {DAYS.map((d, idx) => (
                   <button
@@ -201,6 +230,8 @@ export default function AddReminderSheet({ onClose, onSave }: AddReminderSheetPr
                 <div style={{ fontSize: 11, color: HUM_PALETTE.muted, marginTop: 7 }}>
                   No days picked — repeats every day
                 </div>
+              )}
+              </>
               )}
             </>
           )}

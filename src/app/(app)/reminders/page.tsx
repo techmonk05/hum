@@ -5,9 +5,8 @@ import { createClient } from "@/lib/supabase/client";
 import { useRouter } from "next/navigation";
 import { HUM_PALETTE } from "@/lib/constants";
 import AddReminderSheet from "@/components/shared/AddReminderSheet";
+import { REPEAT_LABEL, nextOccurrence, type RepeatRule } from "@/lib/repeat";
 import type { User } from "@/types";
-
-type RepeatRule = "none" | "daily" | "weekdays" | "weekly" | "monthly";
 
 interface Reminder {
   id: string;
@@ -16,22 +15,6 @@ interface Reminder {
   completed: boolean;
   created_at: string;
   repeat_rule: RepeatRule;
-}
-
-const REPEAT_LABEL: Record<RepeatRule, string> = {
-  none: "", daily: "Every day", weekdays: "Weekdays", weekly: "Every week", monthly: "Every month",
-};
-
-function nextOccurrence(date: Date, rule: RepeatRule): Date {
-  const next = new Date(date);
-  if (rule === "daily") next.setDate(next.getDate() + 1);
-  if (rule === "weekly") next.setDate(next.getDate() + 7);
-  if (rule === "monthly") next.setMonth(next.getMonth() + 1);
-  if (rule === "weekdays") {
-    next.setDate(next.getDate() + 1);
-    while (next.getDay() === 0 || next.getDay() === 6) next.setDate(next.getDate() + 1);
-  }
-  return next;
 }
 
 function formatRelative(dateStr: string): { label: string; tone: "overdue" | "today" | "soon" | "later" } {
@@ -215,7 +198,9 @@ export default function RemindersPage() {
         .single();
       if (data) {
         setReminders(prev => prev.map(r => r.id === reminder.id ? (data as Reminder) : r));
-        showToast(`Next: ${next.toLocaleDateString("en-IN", { weekday: "short", day: "numeric" })} 🔁`);
+        showToast(reminder.repeat_rule === "hourly"
+          ? `Next: ${next.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })} 🔁`
+          : `Next: ${next.toLocaleDateString("en-IN", { weekday: "short", day: "numeric" })} 🔁`);
       }
     } else {
       const { data } = await supabase
