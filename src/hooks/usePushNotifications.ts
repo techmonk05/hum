@@ -11,16 +11,16 @@ export default function usePushNotifications() {
         const reg = await navigator.serviceWorker.register("/sw.js");
         await navigator.serviceWorker.ready; 
 
-        const existing = await reg.pushManager.getSubscription();
-        if (existing) return; // already subscribed
+        let sub = await reg.pushManager.getSubscription();
+        if (!sub) {
+          const permission = await Notification.requestPermission();
+          if (permission !== "granted") return;
 
-        const permission = await Notification.requestPermission();
-        if (permission !== "granted") return;
-
-        const sub = await reg.pushManager.subscribe({
-          userVisibleOnly:      true,
-          applicationServerKey: process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY,
-        });
+          sub = await reg.pushManager.subscribe({
+            userVisibleOnly:      true,
+            applicationServerKey: process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY,
+          });
+        }
 
         const json = sub.toJSON();
         await fetch("/api/push/subscribe", {

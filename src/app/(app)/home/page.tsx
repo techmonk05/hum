@@ -49,18 +49,56 @@ export default function HomePage() {
   const [songLoading, setSongLoading] = useState(true);
   const [playing, setPlaying] = useState(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  // localStorage cache for the song of the day — scoped to the user and their
+  // combined artist list, so switching accounts or editing artists busts it
+  const songCacheRef = useRef<{ key: string; sig: string } | null>(null);
+
+  const localToday = () => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  };
+
+  const stopPreview = () => {
+    audioRef.current?.pause();
+    audioRef.current = null;
+    setPlaying(false);
+  };
+
+  const fetchSong = async (refresh?: number): Promise<boolean> => {
+    try {
+      const res  = await fetch(refresh !== undefined ? `/api/song?refresh=${refresh}` : "/api/song");
+      const data = await res.json();
+      if (!res.ok || !data.song) {
+        console.error("Song fetch failed:", data.error);
+        return false;
+      }
+      stopPreview();
+      setSong(data.song);
+      setSongSuggestions(data.suggestions ?? []);
+      const cache = songCacheRef.current;
+      if (cache) {
+        try {
+          localStorage.setItem(cache.key, JSON.stringify({
+            date: localToday(), sig: cache.sig, song: data.song, suggestions: data.suggestions ?? [],
+          }));
+        } catch {}
+      }
+      return true;
+    } catch (e) {
+      console.error("Song fetch failed:", e);
+      return false;
+    }
+  };
+
   const handleRefreshSong = async () => {
     setRefreshingSong(true);
-    const today = new Date().toISOString().split("T")[0];
     // add a random offset to get a different track
-    const songRes = await fetch(`/api/song?refresh=${Math.floor(Math.random() * 10000)}`);
-    const songData = await songRes.json();
-    if (songData.song) {
-      setSong(songData.song);
-      localStorage.setItem("hum_song", JSON.stringify({ date: today, song: songData.song }));
-    }
+    const ok = await fetchSong(Math.floor(Math.random() * 10000) + 1);
+    if (!ok) showToast("Couldn't find another song 😔");
     setRefreshingSong(false);
   };
+
+  useEffect(() => () => { audioRef.current?.pause(); }, []);
 
   useEffect(() => {
     const load = async () => {
@@ -71,6 +109,7 @@ export default function HomePage() {
       const { data: profile } = await supabase
         .from("profiles").select("*").eq("id", authUser.id).single();
       setMe(profile);
+      let partnerArtists: string[] = [];
 
       if (profile?.couple_id) {
         const { data: coupleData } = await supabase
@@ -82,6 +121,7 @@ export default function HomePage() {
         const { data: partnerProfile } = await supabase
           .from("profiles").select("*").eq("id", partnerId).single();
         setPartner(partnerProfile);
+        partnerArtists = partnerProfile?.favourite_artists ?? [];
 
         // load gallery
         const { data: photos } = await supabase
@@ -94,26 +134,26 @@ export default function HomePage() {
         }
       }
 
-      // load song of the day
-      // load song of the day — cached per day
-      const today = new Date().toISOString().split("T")[0];
-      const cached = localStorage.getItem("hum_song");
-      const cachedData = cached ? JSON.parse(cached) : null;
-
-      if (cachedData?.date === today) {
-        setSong(cachedData.song);
-        setSongLoading(false);
-      } else {
-        const songRes = await fetch("/api/song");
-        const songData = await songRes.json();
-        if (songData.song) {
-          setSong(songData.song);
-          localStorage.setItem("hum_song", JSON.stringify({ date: today, song: songData.song }));
-        }
-        setSongLoading(false);
-      }
-
       setLoading(false);
+
+      // load song of the day — cached per day, doesn't block the rest of the page
+      songCacheRef.current = {
+        key: `hum_song_${authUser.id}`,
+        sig: JSON.stringify([...(profile?.favourite_artists ?? []), ...partnerArtists].sort()),
+      };
+      let cachedData: any = null;
+      try {
+        const cached = localStorage.getItem(songCacheRef.current.key);
+        cachedData = cached ? JSON.parse(cached) : null;
+      } catch {}
+
+      if (cachedData?.date === localToday() && cachedData.sig === songCacheRef.current.sig && cachedData.song) {
+        setSong(cachedData.song);
+        setSongSuggestions(cachedData.suggestions ?? []);
+      } else {
+        await fetchSong();
+      }
+      setSongLoading(false);
     };
     load();
   }, []);
@@ -128,11 +168,12 @@ export default function HomePage() {
   const handlePing = async (idx: number) => {
     if (!partner) return;
     const pingType = PING_CONFIG[idx].type;
-    await fetch("/api/ping", {
+    const res = await fetch("/api/ping", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ to_user_id: partner.id, type: pingType }),
-    });
+    }).catch(() => null);
+    if (!res?.ok) { showToast("Ping didn't send 😭"); return; }
     setSentPings(p => ({ ...p, [idx]: true }));
     showToast("Ping sent! 🩷");
     setTimeout(() => setSentPings(p => ({ ...p, [idx]: false })), 3000);
@@ -342,18 +383,11 @@ export default function HomePage() {
                 {song.previewUrl && (
                   <button
                     onClick={() => {
-                      if (!audioRef.current) {
-                        audioRef.current = new Audio(song.previewUrl!);
-                        audioRef.current.onended = () => setPlaying(false);
-                      }
-                      if (playing) {
-                        audioRef.current.pause();
-                        audioRef.current.currentTime = 0;
-                        setPlaying(false);
-                      } else {
-                        audioRef.current.play();
-                        setPlaying(true);
-                      }
+                      if (playing) { stopPreview(); return; }
+                      const audio = new Audio(song.previewUrl!);
+                      audio.onended = () => setPlaying(false);
+                      audioRef.current = audio;
+                      audio.play().then(() => setPlaying(true)).catch(() => setPlaying(false));
                     }}
                     style={{
                       flex: 1, padding: "12px",

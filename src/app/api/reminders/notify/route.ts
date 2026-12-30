@@ -1,6 +1,7 @@
 // src/app/api/reminders/notify/route.ts
 import webpush from "web-push";
 import { NextRequest, NextResponse } from "next/server";
+import { createClient as createAdminClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 
 webpush.setVapidDetails(
@@ -15,11 +16,18 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const supabase = await createClient();
+  // This runs from a cron with no user session, so RLS hides every row from the
+  // anon key. Use the service role key when it's configured.
+  const supabase = process.env.SUPABASE_SERVICE_ROLE_KEY
+    ? createAdminClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY, {
+        auth: { persistSession: false },
+      })
+    : await createClient();
 
-  // Find reminders due within the next 2 minutes (cron runs every minute)
+  // Find reminders due within the next minute (cron runs every minute, so each
+  // reminder lands in exactly one window and is only sent once)
   const now = new Date();
-  const windowEnd = new Date(now.getTime() + 2 * 60 * 1000);
+  const windowEnd = new Date(now.getTime() + 60 * 1000);
 
   const { data: reminders, error } = await supabase
     .from("reminders")
@@ -27,7 +35,7 @@ export async function GET(req: NextRequest) {
     .eq("completed", false)
     .not("due_date", "is", null)
     .gte("due_date", now.toISOString())
-    .lte("due_date", windowEnd.toISOString());
+    .lt("due_date", windowEnd.toISOString());
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   if (!reminders?.length) return NextResponse.json({ sent: 0 });

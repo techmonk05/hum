@@ -53,8 +53,9 @@ export default function ProfilePage() {
   }, []);
 
   const handleAddArtist = () => {
-    if (!artistInput.trim()) return;
-    setArtists(prev => [...prev, artistInput.trim()]);
+    const name = artistInput.trim();
+    if (!name) return;
+    setArtists(prev => prev.some(a => a.toLowerCase() === name.toLowerCase()) ? prev : [...prev, name]);
     setArtistInput("");
   };
 
@@ -66,11 +67,11 @@ export default function ProfilePage() {
     if (!me) return;
     setSavingArtists(true);
     const supabase = createClient();
-    await supabase.from("profiles")
+    const { error } = await supabase.from("profiles")
       .update({ favourite_artists: artists })
       .eq("id", me.id);
     setSavingArtists(false);
-    showToast("Artists saved! 🎵");
+    showToast(error ? "Couldn't save artists 😭" : "Artists saved! 🎵");
   };
 
   const handlePfpUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
